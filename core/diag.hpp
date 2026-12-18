@@ -18,7 +18,9 @@ namespace diag {
 	inline wchar_t g_dump_path[ MAX_PATH ]{};
 	inline wchar_t g_previous_dump_path[ MAX_PATH ]{};
 	inline wchar_t g_crash_txt_path[ MAX_PATH ]{};
+	inline wchar_t g_event_log_path[ MAX_PATH ]{};
 	inline HANDLE g_log_file{};
+	inline HANDLE g_event_log_file{};
 	inline HMODULE g_module{};
 	inline std::uintptr_t g_module_end{};
 	inline constexpr std::size_t g_event_ring_size = 256;
@@ -181,6 +183,13 @@ namespace diag {
 			{
 				FlushFileBuffers( g_log_file );
 			}
+		}
+
+		if ( g_event_log_file )
+		{
+			DWORD written{};
+			WriteFile( g_event_log_file, line, bytes, &written, nullptr );
+			FlushFileBuffers( g_event_log_file );
 		}
 
 		const auto ring_slot =
@@ -388,6 +397,47 @@ namespace diag {
 			if ( g_log_file == INVALID_HANDLE_VALUE )
 			{
 				g_log_file = nullptr;
+			}
+		}
+
+		make_artifact_path(
+			g_event_log_path,
+			MAX_PATH,
+			directory,
+			L"estra_events.log" );
+		g_event_log_file = CreateFileW(
+			g_event_log_path,
+			GENERIC_WRITE,
+			FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+			nullptr,
+			CREATE_ALWAYS,
+			FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH,
+			nullptr );
+		if ( g_event_log_file == INVALID_HANDLE_VALUE )
+		{
+			wchar_t temp_directory[ MAX_PATH ]{};
+			const auto temp_length = GetTempPathW(
+				MAX_PATH,
+				temp_directory );
+			if ( temp_length && temp_length < MAX_PATH )
+			{
+				make_artifact_path(
+					g_event_log_path,
+					MAX_PATH,
+					temp_directory,
+					L"estra_events.log" );
+				g_event_log_file = CreateFileW(
+					g_event_log_path,
+					GENERIC_WRITE,
+					FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+					nullptr,
+					CREATE_ALWAYS,
+					FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH,
+					nullptr );
+			}
+			if ( g_event_log_file == INVALID_HANDLE_VALUE )
+			{
+				g_event_log_file = nullptr;
 			}
 		}
 
@@ -1066,15 +1116,21 @@ namespace diag {
 
 	inline void shutdown( )
 	{
-		if ( !g_log_file )
+		write( level::info, "diagnostics shutting down" );
+
+		if ( g_log_file )
 		{
-			return;
+			FlushFileBuffers( g_log_file );
+			CloseHandle( g_log_file );
+			g_log_file = nullptr;
 		}
 
-		write( level::info, "diagnostics shutting down" );
-		FlushFileBuffers( g_log_file );
-		CloseHandle( g_log_file );
-		g_log_file = nullptr;
+		if ( g_event_log_file )
+		{
+			FlushFileBuffers( g_event_log_file );
+			CloseHandle( g_event_log_file );
+			g_event_log_file = nullptr;
+		}
 	}
 
 }
