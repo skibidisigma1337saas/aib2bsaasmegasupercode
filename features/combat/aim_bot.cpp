@@ -152,7 +152,14 @@ namespace features::combat {
 		const auto* tick_ctx = static_cast< rage_tick_ctx* >( context );
 		if ( tick_ctx && tick_ctx->self )
 		{
-			tick_ctx->self->tick( tick_ctx->cmd );
+			try
+			{
+				tick_ctx->self->tick( tick_ctx->cmd );
+			}
+			catch ( const std::exception& )
+			{
+				logging::console::print( xs( "[rage] C++ fault in tick" ) );
+			}
 		}
 	}
 
@@ -674,6 +681,7 @@ namespace features::combat {
 	{
 		const auto& shared_ctx = g_shared.ctx( );
 		const auto players = systems::g_entities.get_by_type( systems::entities::type::player );
+		constexpr auto k_max_candidates = 6u;
 
 		std::vector<candidate> out;
 		out.reserve( players.size( ) );
@@ -766,6 +774,33 @@ namespace features::combat {
 			}
 
 			out.push_back( std::move( c ) );
+		}
+
+		const auto& origin = systems::g_prediction.pre( ).origin;
+		std::sort( out.begin(), out.end(), [ & ]( const candidate& lhs, const candidate& rhs )
+			{
+				auto closest_sq = [ &origin ]( const candidate& candidate )
+				{
+					auto distance_sq = FLT_MAX;
+					for ( auto i = 0; i < candidate.record_count; ++i )
+					{
+						if ( !candidate.records[ i ] )
+						{
+							continue;
+						}
+
+						const auto delta = candidate.records[ i ]->origin - origin;
+						distance_sq = std::min( distance_sq, delta.length_sqr( ) );
+					}
+					return distance_sq;
+				};
+
+				return closest_sq( lhs ) < closest_sq( rhs );
+			} );
+
+		if ( out.size( ) > k_max_candidates )
+		{
+			out.resize( k_max_candidates );
 		}
 
 		return out;
@@ -1428,6 +1463,12 @@ namespace features::combat {
 		if ( points.empty( ) )
 		{
 			return {};
+		}
+
+		constexpr auto k_max_points_per_player = 24u;
+		if ( points.size( ) > k_max_points_per_player )
+		{
+			points.resize( k_max_points_per_player );
 		}
 
 		std::vector<scan_hit> results;

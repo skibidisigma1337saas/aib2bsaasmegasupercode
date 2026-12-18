@@ -21,6 +21,11 @@ namespace diag {
 	inline HANDLE g_log_file{};
 	inline HMODULE g_module{};
 	inline std::uintptr_t g_module_end{};
+	inline constexpr std::size_t g_event_ring_size = 256;
+	inline constexpr std::size_t g_event_ring_line_size = 512;
+	inline char g_event_ring[ g_event_ring_size ][ g_event_ring_line_size ]{};
+	inline volatile LONG g_event_ring_index = -1;
+	inline volatile LONG g_event_ring_count{};
 	inline TLS_VAR( std::uint32_t ) g_exception_scope_depth{};
 	inline TLS_VAR( std::uint32_t ) g_probe_scope_depth{};
 	inline TLS_VAR( const char* ) g_exception_phase{};
@@ -178,7 +183,122 @@ namespace diag {
 			}
 		}
 
+		const auto ring_slot =
+			static_cast< std::size_t >( InterlockedIncrement( &g_event_ring_index ) ) %
+			g_event_ring_size;
+		const auto copy_length = std::min(
+			static_cast< std::size_t >( bytes ),
+			g_event_ring_line_size - 1 );
+		memcpy( g_event_ring[ ring_slot ], line, copy_length );
+		g_event_ring[ ring_slot ][ copy_length ] = '\0';
+
+		for ( ;; )
+		{
+			const auto count = static_cast< std::size_t >( g_event_ring_count );
+			if ( count >= g_event_ring_size )
+			{
+				break;
+			}
+
+			if ( InterlockedCompareExchange(
+					&g_event_ring_count,
+					static_cast< LONG >( count + 1 ),
+					static_cast< LONG >( count ) ) == static_cast< LONG >( count ) )
+			{
+				break;
+			}
+		}
+
 		OutputDebugStringA( line );
+	}
+
+	inline wchar_t* recent_events_path( wchar_t* destination, std::size_t capacity )
+	{
+		wchar_t* separator = nullptr;
+		for ( wchar_t* current = g_crash_txt_path; *current; ++current )
+		{
+			if ( *current == L'\\' || *current == L'/' )
+			{
+				separator = current;
+			}
+		}
+
+		if ( !separator )
+		{
+			return nullptr;
+		}
+
+		const auto prefix_length = static_cast< std::size_t >( separator - g_crash_txt_path + 1 );
+		if ( prefix_length >= capacity )
+		{
+			return nullptr;
+		}
+
+		memcpy( destination, g_crash_txt_path, prefix_length * sizeof( wchar_t ) );
+		static constexpr wchar_t file_name[] = L"estra_crash.events.log";
+		if ( prefix_length + ( sizeof( file_name ) / sizeof( wchar_t ) ) > capacity )
+		{
+			return nullptr;
+		}
+
+		memcpy(
+			destination + prefix_length,
+			file_name,
+			sizeof( file_name ) );
+		return destination;
+	}
+
+	inline void write_recent_events()
+	{
+		wchar_t path[ MAX_PATH ]{};
+		if ( !g_crash_txt_path[ 0 ] || !recent_events_path( path, MAX_PATH ) )
+		{
+			return;
+		}
+
+		const HANDLE file = CreateFileW(
+			path,
+			GENERIC_WRITE,
+			FILE_SHARE_READ,
+			nullptr,
+			CREATE_ALWAYS,
+			FILE_ATTRIBUTE_NORMAL,
+			nullptr );
+		if ( file == INVALID_HANDLE_VALUE )
+		{
+			return;
+		}
+
+		const auto count = std::min(
+			static_cast< std::size_t >( g_event_ring_count ),
+			g_event_ring_size );
+		const auto latest = static_cast< std::size_t >( g_event_ring_index );
+		const auto oldest = count < g_event_ring_size
+			? 0
+			: ( ( latest + 1 ) % g_event_ring_size );
+
+		char heading[] = "==================== RECENT EVENTS ====================\r\n";
+		DWORD written{};
+		WriteFile( file, heading, static_cast<DWORD>( sizeof( heading ) - 1 ), &written, nullptr );
+
+		for ( std::size_t i = 0; i < count; ++i )
+		{
+			const auto slot = ( oldest + i ) % g_event_ring_size;
+			const auto* line = g_event_ring[ slot ];
+			if ( !line[ 0 ] )
+			{
+				continue;
+			}
+
+			std::size_t line_length{};
+			while ( line_length < g_event_ring_line_size && line[ line_length ] )
+			{
+				++line_length;
+			}
+			WriteFile( file, line, static_cast<DWORD>( line_length ), &written, nullptr );
+		}
+
+		CloseHandle( file );
 	}
 
 	template <typename... args_t>
@@ -742,6 +862,8 @@ namespace diag {
 
 		pos += _snprintf_s( report + pos, sizeof( report ) - pos, _TRUNCATE,
 			"====================================================================\r\n" );
+
+		write_recent_events();
 
 		if ( g_crash_txt_path[ 0 ] )
 		{
