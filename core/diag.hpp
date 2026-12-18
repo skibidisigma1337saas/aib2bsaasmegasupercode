@@ -404,7 +404,7 @@ namespace diag {
 			g_event_log_path,
 			MAX_PATH,
 			directory,
-			L"estra_events.log" );
+			L"cv_debug.log" );
 		g_event_log_file = CreateFileW(
 			g_event_log_path,
 			GENERIC_WRITE,
@@ -413,6 +413,40 @@ namespace diag {
 			CREATE_ALWAYS,
 			FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH,
 			nullptr );
+		if ( g_event_log_file == INVALID_HANDLE_VALUE )
+		{
+			wchar_t working_directory[ MAX_PATH ]{};
+			const auto working_length = GetCurrentDirectoryW(
+				MAX_PATH,
+				working_directory );
+			if ( working_length && working_length < MAX_PATH )
+			{
+				if ( working_directory[ working_length - 1 ] != L'\\' &&
+					working_directory[ working_length - 1 ] != L'/' )
+				{
+					if ( working_length + 1 < MAX_PATH )
+					{
+						working_directory[ working_length ] = L'\\';
+						working_directory[ working_length + 1 ] = L'\0';
+					}
+				}
+
+				make_artifact_path(
+					g_event_log_path,
+					MAX_PATH,
+					working_directory,
+					L"cv_debug.log" );
+				g_event_log_file = CreateFileW(
+					g_event_log_path,
+					GENERIC_WRITE,
+					FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+					nullptr,
+					CREATE_ALWAYS,
+					FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH,
+					nullptr );
+			}
+		}
+
 		if ( g_event_log_file == INVALID_HANDLE_VALUE )
 		{
 			wchar_t temp_directory[ MAX_PATH ]{};
@@ -425,7 +459,7 @@ namespace diag {
 					g_event_log_path,
 					MAX_PATH,
 					temp_directory,
-					L"estra_events.log" );
+					L"cv_debug.log" );
 				g_event_log_file = CreateFileW(
 					g_event_log_path,
 					GENERIC_WRITE,
