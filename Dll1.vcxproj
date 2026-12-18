@@ -1,0 +1,381 @@
+﻿<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Development|x64">
+      <Configuration>Development</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{d30ae6e8-620d-42e0-b3f4-804cafe20f44}</ProjectGuid>
+    <RootNamespace>Dll1</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Development|x64'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v143</PlatformToolset>
+    <WholeProgramOptimization>false</WholeProgramOptimization>
+    <CharacterSet>Unicode</CharacterSet>
+    <EnableUnitySupport>true</EnableUnitySupport>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>DynamicLibrary</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v143</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>Unicode</CharacterSet>
+    <EnableUnitySupport>true</EnableUnitySupport>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings">
+    <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.props" />
+  </ImportGroup>
+  <ImportGroup Label="Shared">
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Development|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="PropertySheets">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Development|x64'">
+    <OutDir>$(ProjectDir)build\$(Configuration)\</OutDir>
+    <IntDir>$(ProjectDir)build\obj\$(Configuration)\</IntDir>
+    <IncludePath>deps/safetyhook/amalgamated-dist;deps/zydis;deps/phnt;deps/xdraw/dependencies/freetype;..\imgui;..\imgui\backends;deps/;.;$(IncludePath)</IncludePath>
+    <TargetName>Dll1-dev</TargetName>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <OutDir>$(ProjectDir)build\$(Configuration)\</OutDir>
+    <IntDir>$(ProjectDir)build\obj\$(Configuration)\</IntDir>
+    <IncludePath>deps/safetyhook/amalgamated-dist;deps/zydis;deps/phnt;deps/xdraw/dependencies/freetype;..\imgui;..\imgui\backends;deps/;.;$(IncludePath)</IncludePath>
+    <TargetName>Dll1</TargetName>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Development|x64'">
+    <ClCompile>
+      <WarningLevel>Level1</WarningLevel>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>false</IntrinsicFunctions>
+      <PreprocessorDefinitions>ESTRA_EXPORTS;_WINDOWS;_USRDLL;DEV;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpplatest</LanguageStandard>
+      <AdditionalOptions>/Zc:threadSafeInit- %(AdditionalOptions)</AdditionalOptions>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <BufferSecurityCheck>false</BufferSecurityCheck>
+      <InlineFunctionExpansion>Disabled</InlineFunctionExpansion>
+      <FavorSizeOrSpeed>Speed</FavorSizeOrSpeed>
+      <OmitFramePointers>false</OmitFramePointers>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <IncludeInUnityFile>false</IncludeInUnityFile>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <EnableEnhancedInstructionSet>AdvancedVectorExtensions2</EnableEnhancedInstructionSet>
+      <LanguageStandard_C>stdclatest</LanguageStandard_C>
+      <Optimization>Disabled</Optimization>
+      <ObjectFileName>$(IntDir)%(RelativeDir)</ObjectFileName>
+      <MinimalRebuild>false</MinimalRebuild>
+      <SmallerTypeCheck>false</SmallerTypeCheck>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <UseFullPaths>false</UseFullPaths>
+      <RemoveUnreferencedCodeData>false</RemoveUnreferencedCodeData>
+      <EnableParallelCodeGeneration>false</EnableParallelCodeGeneration>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <EnableUAC>false</EnableUAC>
+      <EntryPointSymbol>entry</EntryPointSymbol>
+      <AdditionalDependencies>Synchronization.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <LinkTimeCodeGeneration>Default</LinkTimeCodeGeneration>
+      <GenerateMapFile>true</GenerateMapFile>
+      <MapFileName>$(OutDir)$(TargetName).map</MapFileName>
+      <MapExports>true</MapExports>
+    </Link>
+    <PostBuildEvent>
+
+    </PostBuildEvent>
+    <Link>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <WarningLevel>Level1</WarningLevel>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <PreprocessorDefinitions>NDEBUG;ESTRA_EXPORTS;_WINDOWS;_USRDLL;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ConformanceMode>true</ConformanceMode>
+      <LanguageStandard>stdcpplatest</LanguageStandard>
+      <AdditionalOptions>/Zc:threadSafeInit- %(AdditionalOptions)</AdditionalOptions>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <BufferSecurityCheck>false</BufferSecurityCheck>
+      <InlineFunctionExpansion>AnySuitable</InlineFunctionExpansion>
+      <FavorSizeOrSpeed>Speed</FavorSizeOrSpeed>
+      <OmitFramePointers>true</OmitFramePointers>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <IncludeInUnityFile>false</IncludeInUnityFile>
+      <ExceptionHandling>Sync</ExceptionHandling>
+      <EnableEnhancedInstructionSet>AdvancedVectorExtensions2</EnableEnhancedInstructionSet>
+      <LanguageStandard_C>stdclatest</LanguageStandard_C>
+      <MinimalRebuild>false</MinimalRebuild>
+      <SmallerTypeCheck>false</SmallerTypeCheck>
+      <DebugInformationFormat>ProgramDatabase</DebugInformationFormat>
+      <UseFullPaths>false</UseFullPaths>
+      <RemoveUnreferencedCodeData>true</RemoveUnreferencedCodeData>
+      <EnableParallelCodeGeneration>true</EnableParallelCodeGeneration>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <EnableUAC>false</EnableUAC>
+      <EntryPointSymbol>entry</EntryPointSymbol>
+      <AdditionalDependencies>Synchronization.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <OptimizeReferences>true</OptimizeReferences>
+      <EnableCOMDATFolding>true</EnableCOMDATFolding>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="features\inventory\model_swap.cpp" />
+    <ClCompile Include="features\inventory\gloves_swap.cpp" />
+    <ClCompile Include="features\inventory\weapon_skins.cpp" />
+    <ClCompile Include="features\inventory\econ_inventory.cpp" />
+    <ClCompile Include="features\inventory\econ_attrs.cpp" />
+    <ClCompile Include="features\inventory\econ_catalog.cpp" />
+    <ClCompile Include="features\inventory\melee_skins.cpp" />
+    <ClCompile Include="features\combat\target_predict.cpp" />
+    <ClCompile Include="features\combat\aim_assist.cpp" />
+    <ClCompile Include="features\combat\our_aim.cpp" />
+    <ClCompile Include="features\combat\weapon_ctrl.cpp" />
+    <ClCompile Include="features\combat\aim_bot.cpp" />
+    <ClCompile Include="features\combat\ballistics.cpp" />
+    <ClCompile Include="features\visuals\loot_materials.cpp" />
+    <ClCompile Include="features\visuals\loot_outline.cpp" />
+    <ClCompile Include="features\visuals\loot_2d.cpp" />
+    <ClCompile Include="features\visuals\world_markers.cpp" />
+    <ClCompile Include="features\visuals\actor_materials.cpp" />
+    <ClCompile Include="features\visuals\actor_outline.cpp" />
+    <ClCompile Include="features\visuals\actor_2d.cpp" />
+    <ClCompile Include="features\visuals\ordnance_trails.cpp" />
+    <ClCompile Include="features\visuals\ordnance_2d.cpp" />
+    <ClCompile Include="features\misc\view_fov.cpp" />
+    <ClCompile Include="features\misc\dynamic_light.cpp" />
+    <ClCompile Include="features\misc\game_hud.cpp" />
+    <ClCompile Include="features\misc\hit_markers.cpp" />
+        <ClCompile Include="features\misc\audio_deck.cpp" />
+    <ClCompile Include="features\misc\tweaks.cpp" />
+    <ClCompile Include="features\misc\nade_arc.cpp" />
+    <ClCompile Include="features\misc\render_filters.cpp" />
+    <ClCompile Include="features\misc\tab_gear.cpp" />
+    <ClCompile Include="features\movement\air_control.cpp" />
+    <ClCompile Include="features\movement\strafe_solver.cpp" />
+    <ClCompile Include="features\movement\auto_hop.cpp" />
+    <ClCompile Include="features\movement\hop_profiles.cpp" />
+    <ClCompile Include="features\movement\edge_detect.cpp" />
+    <ClCompile Include="features\movement\ledge_hop.cpp" />
+    <ClCompile Include="features\movement\ledge_brake.cpp" />
+    <ClCompile Include="features\movement\ladder_boost.cpp" />
+    <ClCompile Include="features\movement\crouch_hop.cpp" />
+    <ClCompile Include="features\movement\surf_lock.cpp" />
+    <ClCompile Include="features\movement\clip_exploit.cpp" />
+    <ClCompile Include="features\movement\walk_clamp.cpp" />
+    <ClCompile Include="features\world\sky_lighting.cpp" />
+    <ClCompile Include="features\world\smoke_fx.cpp" />
+    <ClCompile Include="features\world\precipitation.cpp" />
+    <ClCompile Include="game\cheat.cpp" />
+    <ClCompile Include="game\utility.cpp" />
+    <ClCompile Include="ui\dx11_ctx.cpp" />
+    <ClCompile Include="ui\postprocess.cpp" />
+    <ClCompile Include="ui\font_atlas.cpp" />
+    <ClCompile Include="ui\menu\tab_profiles.cpp" />
+    <ClCompile Include="ui\menu\shell.cpp" />
+    <ClCompile Include="ui\menu\tab_tweaks.cpp" />
+    <ClCompile Include="ui\menu\tab_actors.cpp" />
+    <ClCompile Include="ui\menu\tab_combat.cpp" />
+    <ClCompile Include="ui\menu\tab_loadout.cpp" />
+    <ClCompile Include="ui\menu\skin_assets_manager.cpp" />
+    <ClCompile Include="ui\menu\tab_world.cpp" />
+    <ClCompile Include="ui\hud_widgets.cpp" />
+    <ClCompile Include="game\bones.cpp" />
+    <ClCompile Include="game\bounds.cpp" />
+    <ClCompile Include="game\entities.cpp" />
+    <ClCompile Include="game\events.cpp" />
+    <ClCompile Include="game\frame_data.cpp" />
+    <ClCompile Include="game\hitboxes.cpp" />
+    <ClCompile Include="game\icons.cpp" />
+    <ClCompile Include="game\input.cpp" />
+    <ClCompile Include="game\legit_input.cpp" />
+    <ClCompile Include="game\local.cpp" />
+    <ClCompile Include="game\materials.cpp" />
+    <ClCompile Include="game\model_preview.cpp" />
+    <ClCompile Include="game\prediction.cpp" />
+    <ClCompile Include="game\schemas.cpp" />
+    <ClCompile Include="game\tracing.cpp" />
+    <ClCompile Include="game\view.cpp" />
+    <ClCompile Include="game\windows_media.cpp" />
+    <ClCompile Include="core\main.cpp" />
+    <ClCompile Include="deps\lz4\lz4.c">
+      <IncludeInUnityFile Condition="'$(Configuration)|$(Platform)'=='Development|x64'">false</IncludeInUnityFile>
+      <IncludeInUnityFile Condition="'$(Configuration)|$(Platform)'=='Release|x64'">false</IncludeInUnityFile>
+      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Development|x64'">NotUsing</PrecompiledHeader>
+      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="deps\safetyhook\amalgamated-dist\safetyhook.cpp">
+      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Development|x64'">NotUsing</PrecompiledHeader>
+      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="deps\stackwalker\stackwalker.cpp" />
+    <ClCompile Include="deps\xdraw\xdraw.cpp" />
+    <ClCompile Include="..\imgui\imgui.cpp" />
+    <ClCompile Include="..\imgui\imgui_draw.cpp" />
+    <ClCompile Include="..\imgui\imgui_tables.cpp" />
+    <ClCompile Include="..\imgui\imgui_widgets.cpp" />
+    <ClCompile Include="..\imgui\backends\imgui_impl_dx11.cpp" />
+    <ClCompile Include="..\imgui\backends\imgui_impl_win32.cpp" />
+    <ClCompile Include="features\visuals\legacy_esp.cpp" />
+    <ClCompile Include="ui\legacy_menu.cpp" />
+    <ClCompile Include="deps\xdraw\xui\xui.cpp" />
+    <ClCompile Include="deps\zydis\zydis.c">
+      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Development|x64'">NotUsing</PrecompiledHeader>
+      <PrecompiledHeader Condition="'$(Configuration)|$(Platform)'=='Release|x64'">NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="game\functions.cpp" />
+    <ClCompile Include="game\globals.cpp" />
+    <ClCompile Include="game\engine_cvar.cpp" />
+    <ClCompile Include="game\modules.cpp" />
+    <ClCompile Include="core\allocator.cpp" />
+    <ClCompile Include="core\jmp.cpp" />
+    <ClCompile Include="core\manager.cpp" />
+    <ClCompile Include="core\console.cpp" />
+    <ClCompile Include="core\popup.cpp" />
+    <ClCompile Include="core\math.cpp" />
+    <ClCompile Include="core\memory.cpp" />
+    <ClCompile Include="game\overrides.cpp" />
+    <ClCompile Include="game\proto.cpp" />
+    <ClCompile Include="core\random.cpp" />
+    <ClCompile Include="core\integrity.cpp" />
+    <ClCompile Include="core\prologues.cpp" />
+    <ClCompile Include="core\regions.cpp" />
+    <ClCompile Include="game\friends.cpp" />
+    <ClCompile Include="game\http.cpp" />
+    <ClCompile Include="game\user.cpp" />
+    <ClCompile Include="game\utils.cpp" />
+    <ClCompile Include="core\threadpool.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="features\inventory\loadout.hpp" />
+    <ClInclude Include="features\combat\aim_core.hpp" />
+    <ClInclude Include="features\visuals\overlay_core.hpp" />
+    <ClInclude Include="features\features.hpp" />
+    <ClInclude Include="features\misc\utility_core.hpp" />
+    <ClInclude Include="features\misc\audio_deck.hpp" />
+    <ClInclude Include="features\movement\locomotion.hpp" />
+    <ClInclude Include="features\world\atmosphere.hpp" />
+    <ClInclude Include="game\hooks.hpp" />
+    <ClInclude Include="ui\render_mgr.hpp" />
+    <ClInclude Include="ui\assets\fonts\inter.hpp" />
+    <ClInclude Include="ui\assets\fonts\pixel7.hpp" />
+    <ClInclude Include="ui\assets\particles\effects.hpp" />
+    <ClInclude Include="ui\assets\particles\weather.hpp" />
+    <ClInclude Include="core\settings.hpp" />
+    <ClInclude Include="game\systems.hpp" />
+    <ClInclude Include="game\windows_media.hpp" />
+    <ClInclude Include="deps\bc7.hpp" />
+    <ClInclude Include="deps\config.hpp" />
+    <ClInclude Include="deps\inline-syscall\inline_syscall.hpp" />
+    <ClInclude Include="deps\lz4\lz4.h" />
+    <ClInclude Include="deps\nlohmann\json.hpp" />
+    <ClInclude Include="deps\phnt\ntafd.h" />
+    <ClInclude Include="deps\phnt\ntbcd.h" />
+    <ClInclude Include="deps\phnt\ntd3dkmt.h" />
+    <ClInclude Include="deps\phnt\ntdbg.h" />
+    <ClInclude Include="deps\phnt\ntexapi.h" />
+    <ClInclude Include="deps\phnt\ntgdi.h" />
+    <ClInclude Include="deps\phnt\ntimage.h" />
+    <ClInclude Include="deps\phnt\ntintsafe.h" />
+    <ClInclude Include="deps\phnt\ntioapi.h" />
+    <ClInclude Include="deps\phnt\ntkeapi.h" />
+    <ClInclude Include="deps\phnt\ntldr.h" />
+    <ClInclude Include="deps\phnt\ntlpcapi.h" />
+    <ClInclude Include="deps\phnt\ntmisc.h" />
+    <ClInclude Include="deps\phnt\ntmmapi.h" />
+    <ClInclude Include="deps\phnt\ntnls.h" />
+    <ClInclude Include="deps\phnt\ntobapi.h" />
+    <ClInclude Include="deps\phnt\ntpebteb.h" />
+    <ClInclude Include="deps\phnt\ntpfapi.h" />
+    <ClInclude Include="deps\phnt\ntpnpapi.h" />
+    <ClInclude Include="deps\phnt\ntpoapi.h" />
+    <ClInclude Include="deps\phnt\ntpsapi.h" />
+    <ClInclude Include="deps\phnt\ntregapi.h" />
+    <ClInclude Include="deps\phnt\ntrtl.h" />
+    <ClInclude Include="deps\phnt\ntsam.h" />
+    <ClInclude Include="deps\phnt\ntseapi.h" />
+    <ClInclude Include="deps\phnt\ntsmss.h" />
+    <ClInclude Include="deps\phnt\ntstrsafe.h" />
+    <ClInclude Include="deps\phnt\ntsxs.h" />
+    <ClInclude Include="deps\phnt\nttmapi.h" />
+    <ClInclude Include="deps\phnt\nttp.h" />
+    <ClInclude Include="deps\phnt\nttypesafe.h" />
+    <ClInclude Include="deps\phnt\ntuser.h" />
+    <ClInclude Include="deps\phnt\ntwmi.h" />
+    <ClInclude Include="deps\phnt\ntwow64.h" />
+    <ClInclude Include="deps\phnt\ntxcapi.h" />
+    <ClInclude Include="deps\phnt\ntzwapi.h" />
+    <ClInclude Include="deps\phnt\phnt.h" />
+    <ClInclude Include="deps\phnt\phnt_ntdef.h" />
+    <ClInclude Include="deps\phnt\phnt_windows.h" />
+    <ClInclude Include="deps\phnt\smbios.h" />
+    <ClInclude Include="deps\phnt\subprocesstag.h" />
+    <ClInclude Include="deps\phnt\usermgr.h" />
+    <ClInclude Include="deps\phnt\winsta.h" />
+    <ClInclude Include="deps\poly2d.hpp" />
+    <ClInclude Include="deps\stackwalker\stackwalker.hpp" />
+    <ClInclude Include="deps\xdraw\dependencies\fonts.hpp" />
+    <ClInclude Include="deps\xdraw\dependencies\freetype\include.hpp" />
+    <ClInclude Include="deps\xdraw\dependencies\nanosvg\include.hpp" />
+    <ClInclude Include="deps\xdraw\dependencies\nanosvg\x\nanosvg.h" />
+    <ClInclude Include="deps\xdraw\dependencies\nanosvg\x\nanosvgrast.h" />
+    <ClInclude Include="deps\xdraw\dependencies\shaders.hpp" />
+    <ClInclude Include="deps\xdraw\xdraw.hpp" />
+    <ClInclude Include="deps\xdraw\xui\xui.hpp" />
+    <ClInclude Include="deps\xorstr.hpp" />
+    <ClInclude Include="deps\zydis\zydis.h" />
+    <ClInclude Include="core\pch.hpp" />
+    <ClInclude Include="features\combat\our_aim.hpp" />
+    <ClInclude Include="game\game_addresses.hpp" />
+    <ClInclude Include="game\patterns.hpp" />
+    <ClInclude Include="game\addresses.hpp" />
+    <ClInclude Include="game\interfaces.hpp" />
+    <ClInclude Include="core\animation.hpp" />
+    <ClInclude Include="game\cstypes.hpp" />
+    <ClInclude Include="core\fnv1a.hpp" />
+    <ClInclude Include="game\game_path.hpp" />
+    <ClInclude Include="core\hooking.hpp" />
+    <ClInclude Include="core\logging.hpp" />
+    <ClInclude Include="core\math.hpp" />
+    <ClInclude Include="core\memory.hpp" />
+    <ClInclude Include="game\proto.hpp" />
+    <ClInclude Include="core\random.hpp" />
+    <ClInclude Include="core\security.hpp" />
+    <ClInclude Include="game\steam.hpp" />
+    <ClInclude Include="core\threadpool.hpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <None Include=".editorconfig" />
+    <None Include="deps\inline-syscall\inline_syscall.inl" />
+  </ItemGroup>
+  <ItemGroup>
+    <MASM Include="deps\inline-syscall\syscall_impl.asm" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <ImportGroup Label="ExtensionTargets">
+    <Import Project="$(VCTargetsPath)\BuildCustomizations\masm.targets" />
+  </ImportGroup>
+</Project>
+
