@@ -365,7 +365,30 @@ namespace diag {
 			nullptr );
 		if ( g_log_file == INVALID_HANDLE_VALUE )
 		{
-			g_log_file = nullptr;
+			wchar_t temp_directory[ MAX_PATH ]{};
+			const auto temp_length = GetTempPathW(
+				MAX_PATH,
+				temp_directory );
+			if ( temp_length && temp_length < MAX_PATH )
+			{
+				make_artifact_path(
+					g_log_path,
+					MAX_PATH,
+					temp_directory,
+					L"estra_init.log" );
+				g_log_file = CreateFileW(
+					g_log_path,
+					FILE_APPEND_DATA,
+					FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+					nullptr,
+					CREATE_ALWAYS,
+					FILE_ATTRIBUTE_NORMAL,
+					nullptr );
+			}
+			if ( g_log_file == INVALID_HANDLE_VALUE )
+			{
+				g_log_file = nullptr;
+			}
 		}
 
 		const auto* dos_header =
@@ -384,7 +407,6 @@ namespace diag {
 			}
 		}
 
-#if defined( DEV )
 		make_artifact_path(
 			g_dump_path,
 			MAX_PATH,
@@ -404,7 +426,34 @@ namespace diag {
 			MAX_PATH,
 			directory,
 			L"estra_crash.txt" );
-#endif
+
+		const HANDLE crash_path_probe = CreateFileW(
+			g_crash_txt_path,
+			GENERIC_WRITE,
+			FILE_SHARE_READ,
+			nullptr,
+			CREATE_ALWAYS,
+			FILE_ATTRIBUTE_NORMAL,
+			nullptr );
+		if ( crash_path_probe == INVALID_HANDLE_VALUE )
+		{
+			wchar_t temp_directory[ MAX_PATH ]{};
+			const auto temp_length = GetTempPathW(
+				MAX_PATH,
+				temp_directory );
+			if ( temp_length && temp_length < MAX_PATH )
+			{
+				make_artifact_path(
+					g_crash_txt_path,
+					MAX_PATH,
+					temp_directory,
+					L"estra_crash.txt" );
+			}
+		}
+		else
+		{
+			CloseHandle( crash_path_probe );
+		}
 
 		writef(
 			level::info,
