@@ -79,21 +79,25 @@ namespace systems {
 
 	std::uintptr_t bones::get_bone_cache( std::uintptr_t entity, int* out_count )
 	{
-		const auto game_scene_node = memory::read<std::uintptr_t>( entity + SCHEMA( "C_BaseEntity", "m_pGameSceneNode"_hash ) );
-		if ( !game_scene_node )
+		// called from the render thread too: a dead pawn or a node torn down mid-frame
+		// must not fault the draw list.
+		const auto game_scene_node = memory::safe_read<std::uintptr_t>( entity + SCHEMA( "C_BaseEntity", "m_pGameSceneNode"_hash ) ).value_or( 0 );
+		if ( !game_scene_node || !memory::is_valid_address( game_scene_node ) )
 		{
 			return 0;
 		}
 
-		const auto bone_cache = memory::read<std::uintptr_t>( game_scene_node + SCHEMA( "CSkeletonInstance", "m_modelState"_hash ) + 0x80 );
-		if ( !bone_cache )
+		const auto model_state = game_scene_node + SCHEMA( "CSkeletonInstance", "m_modelState"_hash );
+		const auto bone_cache = memory::safe_read<std::uintptr_t>( model_state + 0x80 ).value_or( 0 );
+		if ( !bone_cache || !memory::is_valid_address( bone_cache ) )
 		{
 			return 0;
 		}
 
 		if ( out_count )
 		{
-			*out_count = memory::read<int>( game_scene_node + SCHEMA( "CSkeletonInstance", "m_modelState"_hash ) + 0x8c );
+			const auto count = memory::safe_read<int>( model_state + 0x8c ).value_or( 0 );
+			*out_count = count > 0 ? std::min( count, 256 ) : 0;
 		}
 
 		return bone_cache;

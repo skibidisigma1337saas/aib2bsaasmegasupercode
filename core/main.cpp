@@ -16,6 +16,7 @@
 #include <ui/render_mgr.hpp>
 
 #include <core/diag.hpp>
+#include <core/perf.hpp>
 
 namespace {
 
@@ -356,6 +357,7 @@ namespace {
 
 		rendering::g_context.shutdown( );
 		CoUninitialize( );
+		perf::stop( );
 		diag::shutdown( );
 	}
 
@@ -550,6 +552,7 @@ namespace {
 		features::world::g_scene.discover_skyboxes( );
 
 		diag::step( "stage: done" );
+	perf::start( );
 
 		int panic_key = settings::g_misc.unload_key.value;
 		bool panic_armed = false;

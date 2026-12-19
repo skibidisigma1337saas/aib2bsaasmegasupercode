@@ -11,7 +11,8 @@ namespace settings {
 		{
 			static constexpr auto k_group_count{ 6u };
 
-			// ragebot removed: feature crashed the game and is no longer executed/menu-exposed.
+			// toggled from the ragebot page of the legacy menu; the tick itself is guarded
+			// by an SEH circuit breaker in aim_bot.cpp.
 			xui::setting enabled{ false, {}, "enabled", "ragebot" };
 
 			struct weapon_group

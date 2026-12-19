@@ -1,5 +1,6 @@
 #include <core/pch.hpp>
 #include <core/memory.hpp>
+#include <core/perf.hpp>
 #include <game/addresses.hpp>
 #include <core/logging.hpp>
 #include <game/systems.hpp>
@@ -22,6 +23,48 @@ namespace features::combat {
 			std::uint8_t pad[ 3 ];
 		};
 
+		// the skeleton capture parks the global frame time on the record's simulation
+		// time while the game rebuilds bones. the backup lives in thread_local storage so
+		// the SEH handler can put it back when a game call faults mid-rebuild.
+		struct global_time_shift
+		{
+			std::uintptr_t global_vars{};
+			float time{};
+			int tick{};
+			bool active{};
+		};
+
+		[[nodiscard]] inline global_time_shift& time_shift( )
+		{
+			thread_local global_time_shift state{};
+			return state;
+		}
+
+		inline void begin_global_time_shift( std::uintptr_t global_vars, float simulation_time )
+		{
+			auto& state = time_shift( );
+			state.global_vars = global_vars;
+			state.time = memory::read<float>( global_vars + 0x30 );
+			state.tick = memory::read<int>( global_vars + 0x44 );
+			state.active = true;
+
+			memory::write<float>( global_vars + 0x30, simulation_time );
+			memory::write<int>( global_vars + 0x44, cstypes::time_to_ticks( simulation_time ) );
+		}
+
+		inline void end_global_time_shift( ) noexcept
+		{
+			auto& state = time_shift( );
+			if ( !state.active || !state.global_vars )
+			{
+				return;
+			}
+
+			state.active = false;
+			( void )memory::safe_write<float>( state.global_vars + 0x30, state.time );
+			( void )memory::safe_write<int>( state.global_vars + 0x44, state.tick );
+		}
+
 	}
 
 	void shared::penetration::prepare( std::uintptr_t weapon_vdata, std::uintptr_t weapon )
@@ -42,7 +85,7 @@ namespace features::combat {
 		};
 	}
 
-	shared::penetration::run_context shared::penetration::prepare_target( std::uintptr_t target_pawn, lagcomp::record* record ) const
+	shared::penetration::run_context shared::penetration::prepare_target( std::uintptr_t target_pawn, lagcomp::record* record, const systems::hitboxes::set* pre_queried ) const
 	{
 		run_context ctx{};
 		if ( !target_pawn || !memory::is_valid_address( target_pawn ) )
@@ -51,7 +94,11 @@ namespace features::combat {
 		}
 		ctx.target_pawn = target_pawn;
 		ctx.record = record;
-		if ( record && record->game_scene_node && memory::is_valid_address( record->game_scene_node ) )
+		if ( pre_queried )
+		{
+			ctx.hitboxes = *pre_queried;
+		}
+		else if ( record && record->game_scene_node && memory::is_valid_address( record->game_scene_node ) )
 		{
 			ctx.hitboxes = systems::g_hitboxes.query( record->game_scene_node, true );
 		}
@@ -100,15 +147,14 @@ namespace features::combat {
 		trace->array_pointer = &trace->elements;
 		trace->hit_array_pointer = &trace->hit_elements;
 
-		g_shared.m_current_autowall_record = ctx.record;
-		g_shared.m_autowalling = true;
+		g_shared.begin_autowall( ctx.record );
 
 		systems::g_tracing.setup_trace( trace, start, trace_delta, filter, 4, true );
 
-		g_shared.m_autowalling = false;
-		g_shared.m_current_autowall_record = nullptr;
+		g_shared.end_autowall( );
 
-		const auto num_hits = trace->num_hits;
+		constexpr auto max_trace_hits{ static_cast< int >( sizeof( trace_storage.hit_elements ) / sizeof( detail::bullet_trace_record ) ) };
+		const auto num_hits = std::clamp( trace->num_hits, 0, max_trace_hits );
 		const auto hit_array = reinterpret_cast< std::uintptr_t >( trace->hit_array_pointer );
 
 		if ( num_hits <= 0 )
@@ -187,8 +233,8 @@ namespace features::combat {
 
 		for ( auto i = 0; i < num_hits; ++i )
 		{
-			auto hit = reinterpret_cast< detail::bullet_trace_record* >( hit_array + i * sizeof( detail::bullet_trace_record ) );
-			const auto damage = *reinterpret_cast< float* >( reinterpret_cast< std::uintptr_t >( hit ) + 8 );
+			const auto* hit = reinterpret_cast< detail::bullet_trace_record* >( hit_array + i * sizeof( detail::bullet_trace_record ) );
+			const auto damage = hit->damage_applied;
 
 			if ( damage <= 0.0f )
 			{
@@ -199,7 +245,7 @@ namespace features::combat {
 			{
 				penetrated = true;
 
-				if ( *reinterpret_cast< float* >( reinterpret_cast< std::uintptr_t >( hit ) + 4 ) == 1.0f )
+				if ( hit->exit_fraction == 1.0f )
 				{
 					break;
 				}
@@ -207,7 +253,15 @@ namespace features::combat {
 				continue;
 			}
 
-			const auto trace_holder = surface_array + sizeof( systems::tracing::trace_array_element ) * ( hit->enter_contact_ix & 0x7fff );
+			// the surface handle is an index into the trace's own element array; the old
+			// 0x7fff mask let a padded handle walk megabytes past it.
+			const auto surface_index = static_cast< std::size_t >( hit->enter_contact_ix & 0x7fff );
+			if ( surface_index >= std::size( trace->elements ) )
+			{
+				continue;
+			}
+
+			const auto trace_holder = surface_array + sizeof( systems::tracing::trace_array_element ) * surface_index;
 			const auto hit_handle = memory::read<std::uint32_t>( trace_holder + 0x2c );
 			const auto hit_entity = systems::g_entities.lookup( hit_handle );
 
@@ -256,7 +310,8 @@ namespace features::combat {
 
 		systems::g_tracing.setup_trace( trace, start, trace_delta, filter, 4, true );
 
-		const auto num_hits = trace->num_hits;
+		constexpr auto max_trace_hits{ static_cast< int >( sizeof( trace_storage.hit_elements ) / sizeof( detail::bullet_trace_record ) ) };
+		const auto num_hits = std::clamp( trace->num_hits, 0, max_trace_hits );
 
 		if ( num_hits <= 0 )
 		{
@@ -366,29 +421,38 @@ namespace features::combat {
 
 	bool shared::lagcomp::record::setup( std::uintptr_t pawn )
 	{
+		// every pointer here comes out of live game memory and a pawn can be torn down
+		// between two frames: safe_read + range checks, no raw dereference.
 		this->pawn = pawn;
-		this->game_scene_node = memory::read<std::uintptr_t>( pawn + SCHEMA( "C_BaseEntity", "m_pGameSceneNode"_hash ) );
-
-		if ( !this->game_scene_node )
+		if ( !pawn || !memory::is_valid_address( pawn ) )
 		{
 			return false;
 		}
 
-		this->bone_cache = memory::read<std::uintptr_t>( this->game_scene_node + SCHEMA( "CSkeletonInstance", "m_modelState"_hash ) + 0x80 );
-		if ( !this->bone_cache )
+		this->game_scene_node = memory::safe_read<std::uintptr_t>( pawn + SCHEMA( "C_BaseEntity", "m_pGameSceneNode"_hash ) ).value_or( 0 );
+
+		if ( !this->game_scene_node || !memory::is_valid_address( this->game_scene_node ) )
 		{
 			return false;
 		}
 
-		this->bone_count = memory::read<int>( this->game_scene_node + SCHEMA( "CSkeletonInstance", "m_modelState"_hash ) + 0x8c );
+		const auto model_state = this->game_scene_node + SCHEMA( "CSkeletonInstance", "m_modelState"_hash );
+
+		this->bone_cache = memory::safe_read<std::uintptr_t>( model_state + 0x80 ).value_or( 0 );
+		if ( !this->bone_cache || !memory::is_valid_address( this->bone_cache ) )
+		{
+			return false;
+		}
+
+		this->bone_count = memory::safe_read<int>( model_state + 0x8c ).value_or( 0 );
 		if ( this->bone_count <= 0 )
 		{
 			return false;
 		}
 		this->bone_count = std::min( this->bone_count, 128 );
 
-		const auto abs_origin = memory::read<math::vector3>( this->game_scene_node + SCHEMA( "CGameSceneNode", "m_vecAbsOrigin"_hash ) );
-		const auto abs_rotation = memory::read<math::vector3>( this->game_scene_node + SCHEMA( "CGameSceneNode", "m_angAbsRotation"_hash ) );
+		const auto abs_origin = memory::safe_read<math::vector3>( this->game_scene_node + SCHEMA( "CGameSceneNode", "m_vecAbsOrigin"_hash ) ).value_or( math::vector3{} );
+		const auto abs_rotation = memory::safe_read<math::vector3>( this->game_scene_node + SCHEMA( "CGameSceneNode", "m_angAbsRotation"_hash ) ).value_or( math::vector3{} );
 		if ( !std::isfinite( abs_origin.x ) || !std::isfinite( abs_origin.y ) || !std::isfinite( abs_origin.z ) )
 		{
 			return false;
@@ -397,26 +461,26 @@ namespace features::combat {
 		this->origin = abs_origin;
 		this->rotation = abs_rotation;
 
-		this->simulation_time = memory::read<float>( pawn + SCHEMA( "C_BaseEntity", "m_flSimulationTime"_hash ) );
+		this->simulation_time = memory::safe_read<float>( pawn + SCHEMA( "C_BaseEntity", "m_flSimulationTime"_hash ) ).value_or( 0.0f );
+		if ( !std::isfinite( this->simulation_time ) || this->simulation_time <= 0.0f )
+		{
+			return false;
+		}
 
-		const auto global_vars = memory::read<std::uintptr_t>( addresses::globals::global_vars );
+		const auto global_vars = memory::safe_read<std::uintptr_t>( addresses::globals::global_vars ).value_or( 0 );
 		if ( !global_vars )
 		{
 			return false;
 		}
 
-		const auto backup_current_time = memory::read<float>( global_vars + 0x30 );
-		const auto backup_tick_count = memory::read<int>( global_vars + 0x44 );
-		memory::write<float>( global_vars + 0x30, this->simulation_time );
-		memory::write<int>( global_vars + 0x44, cstypes::time_to_ticks( this->simulation_time ) );
+		detail::begin_global_time_shift( global_vars, this->simulation_time );
 
 		memory::call<void>(PATTERN (patterns::game_scene_node_set_mesh_group), this->game_scene_node, 0xfffff );
 		memory::call<void>(PATTERN (patterns::game_scene_node_set_skeleton), this->game_scene_node, 0x100 );
 
-		memory::write<int>( global_vars + 0x44, backup_tick_count );
-		memory::write<float>( global_vars + 0x30, backup_current_time );
+		detail::end_global_time_shift( );
 
-		this->bone_cache = memory::read<std::uintptr_t>( this->game_scene_node + SCHEMA( "CSkeletonInstance", "m_modelState"_hash ) + 0x80 );
+		this->bone_cache = memory::safe_read<std::uintptr_t>( model_state + 0x80 ).value_or( 0 );
 		if ( !this->bone_cache )
 		{
 			return false;
@@ -430,6 +494,102 @@ namespace features::combat {
 		return true;
 	}
 
+	namespace detail
+	{
+		// the unlag window only moves when the tick does, but is_valid() ran the whole
+		// net-channel walk (pattern call + vfunc + two convar lookups) once per record,
+		// per player, per frame.
+		struct unlag_cache
+		{
+			int tick{ -1 };
+			float current_time{};
+			float budget{};
+			bool valid{};
+		};
+
+		[[nodiscard]] const unlag_cache& get_unlag_cache( )
+		{
+			thread_local unlag_cache cache{};
+
+			// the slot itself lives in client.dll; a raw read of it faults when the pattern
+			// did not resolve, so check the address before dereferencing.
+			if ( !memory::is_valid_address( addresses::globals::global_vars ) )
+			{
+				cache = {};
+				return cache;
+			}
+
+			const auto global_vars = memory::read<std::uintptr_t>( addresses::globals::global_vars );
+			if ( !global_vars || !memory::is_valid_address( global_vars ) )
+			{
+				cache = {};
+				return cache;
+			}
+
+			const auto tick = memory::read<int>( global_vars + 0x44 );
+			if ( tick == cache.tick )
+			{
+				return cache;
+			}
+
+			cache = {};
+			cache.tick = tick;
+
+			const auto current_time = memory::read<float>( global_vars + 0x30 );
+			const auto net_channel = memory::call<std::uintptr_t>(PATTERN (patterns::get_net_channel), 0, 0 );
+
+			if ( !net_channel || !std::isfinite( current_time ) )
+			{
+				return cache;
+			}
+
+			const auto server_limit = CONVAR_VALUE ( "sv_maxunlag", 0.2f );
+			const auto player_limit = CONVAR_VALUE ( "sv_maxunlag_player", 0.0f );
+			const auto max_unlag = player_limit > 0.0f ? std::min( server_limit, player_limit ) : server_limit;
+			const auto latency = memory::call_vfunc<float>( net_channel, 10, 0 );
+
+			if ( !std::isfinite( max_unlag ) || !std::isfinite( latency ) )
+			{
+				return cache;
+			}
+
+			cache.current_time = current_time;
+			cache.budget = max_unlag - std::max( latency, 0.0f );
+			cache.valid = true;
+
+			return cache;
+		}
+
+		// weapon accuracy state block; both call sites bail out above 0x100 bytes, and a
+		// per-call stack copy cannot be clobbered when a game call re-enters this path.
+		using accuracy_backup = std::array<std::uint8_t, 0x100>;
+
+		struct spread_key
+		{
+			std::uint32_t inaccuracy{};
+			std::uint32_t spread{};
+			std::uint32_t recoil_index{};
+			std::int32_t item_def_idx{ -1 };
+			std::int32_t num_bullets{ -1 };
+			std::int32_t spread_mode{ -1 };
+
+			[[nodiscard]] bool operator==( const spread_key& ) const = default;
+		};
+
+		struct spread_table
+		{
+			spread_key key{};
+			std::array<std::uint8_t, 256> valid{};
+			std::array<math::vector2, 256> values{};
+		};
+
+		[[nodiscard]] inline spread_table& get_spread_cache( )
+		{
+			thread_local spread_table cache{};
+			return cache;
+		}
+	}
+
 	bool shared::lagcomp::record::is_valid( ) const
 	{
 		if ( !this->valid )
@@ -437,34 +597,13 @@ namespace features::combat {
 			return false;
 		}
 
-		const auto local_pawn = systems::g_local.get( ).pawn;
-		const auto net_channel = memory::call<std::uintptr_t>(PATTERN (patterns::get_net_channel), 0, 0 );
-		const auto global_vars = memory::read<std::uintptr_t>( addresses::globals::global_vars );
-
-		if ( !local_pawn || !net_channel || !global_vars )
+		const auto& unlag = detail::get_unlag_cache( );
+		if ( !unlag.valid || unlag.budget <= 0.0f )
 		{
 			return false;
 		}
 
-		const auto max_unlag = [ ]
-			{
-				const auto server_limit = CONVAR_VALUE ( "sv_maxunlag", 0.2f );
-				const auto player_limit = CONVAR_VALUE ( "sv_maxunlag_player", 0.0f );
-				return player_limit > 0.0f ? std::min( server_limit, player_limit ) : server_limit;
-			}( );
-
-		const auto current_time = memory::read<float>( global_vars + 0x30 );
-		const auto latency = memory::call_vfunc<float>( net_channel, 10, 0 );
-
-		if ( !std::isfinite( max_unlag ) || !std::isfinite( current_time ) ||
-			!std::isfinite( latency ) )
-		{
-			return false;
-		}
-
-		const auto budget = max_unlag - std::max( latency, 0.0f );
-
-		return budget > 0.0f && this->simulation_time >= current_time - budget;
+		return this->simulation_time >= unlag.current_time - unlag.budget;
 	}
 
 	void shared::lagcomp::record::apply( )
@@ -474,13 +613,13 @@ namespace features::combat {
 			return;
 		}
 
-		this->bone_cache = memory::read<std::uintptr_t>( this->game_scene_node + SCHEMA( "CSkeletonInstance", "m_modelState"_hash ) + 0x80 );
-		if ( !this->bone_cache )
+		this->bone_cache = memory::safe_read<std::uintptr_t>( this->game_scene_node + SCHEMA( "CSkeletonInstance", "m_modelState"_hash ) + 0x80 ).value_or( 0 );
+		if ( !this->bone_cache || !memory::is_valid_address( this->bone_cache ) )
 		{
 			return;
 		}
 
-		const auto size = sizeof( systems::bones::data ) * this->bone_count;
+		const auto size = sizeof( systems::bones::data ) * static_cast< std::size_t >( this->bone_count );
 		std::memcpy( this->bones_backup, reinterpret_cast< void* >( this->bone_cache ), size );
 		std::memcpy( reinterpret_cast< void* >( this->bone_cache ), this->bones, size );
 
@@ -500,8 +639,60 @@ namespace features::combat {
 		this->is_applied = false;
 	}
 
+	namespace
+	{
+		struct capture_call
+		{
+			shared::lagcomp::record* record{};
+			std::uintptr_t pawn{};
+		};
+
+		// setup() calls back into the animation system with the frame time rewound; a fault
+		// there used to take the whole client down mid-frame.
+		bool capture_record( void* context ) noexcept
+		{
+			auto* call = static_cast< capture_call* >( context );
+
+			__try
+			{
+				return call->record->setup( call->pawn );
+			}
+			__except ( EXCEPTION_EXECUTE_HANDLER )
+			{
+				detail::end_global_time_shift( );
+				return false;
+			}
+		}
+
+		// nobody reads the records when every consumer is off, and each capture is a full
+		// skeleton rebuild on the game thread - with a bot lobby that was the frame budget.
+		[[nodiscard]] bool capture_needed( )
+		{
+			if ( settings::g_combat.m_ragebot.enabled.value ||
+				settings::g_combat.m_legitbot.enabled.value ||
+				features::combat::g_our_aim.cfg( ).enabled.value ||
+				settings::g_esp.m_player.m_chams.backtrack.enabled.value )
+			{
+				return true;
+			}
+
+			for ( const auto& overlay : settings::g_esp.m_player.m_overlay )
+			{
+				if ( overlay.enabled.value && overlay.m_skeleton.enabled.value &&
+					overlay.m_skeleton.type.value == settings::esp::player::overlay::skeleton::mode::backtrack )
+				{
+					return true;
+				}
+			}
+
+			return false;
+		}
+	}
+
 	void shared::lagcomp::run( )
 	{
+		const perf::scope lagcomp_timer( perf::lagcomp );
+
 		std::unique_lock records_lock( this->m_records_mtx );
 
 		const auto local = systems::g_local.get( );
@@ -544,6 +735,8 @@ namespace features::combat {
 
 		std::erase_if( this->m_records, [ & ]( const auto& pair ) { return !active.contains( pair.first ); } );
 
+		const auto capture = capture_needed( );
+
 		struct pending_record
 		{
 			std::uintptr_t pawn{};
@@ -566,7 +759,7 @@ namespace features::combat {
 			const auto simulation_time = memory::read<float>( pawn + SCHEMA( "C_BaseEntity", "m_flSimulationTime"_hash ) );
 			const auto simulation_tick = cstypes::time_to_ticks( simulation_time );
 
-			if ( records.empty( ) || simulation_tick > records.front( ).tick )
+			if ( capture && ( records.empty( ) || simulation_tick > records.front( ).tick ) )
 			{
 				pending.push_back( { pawn, simulation_tick } );
 			}
@@ -582,13 +775,50 @@ namespace features::combat {
 			return;
 		}
 
+		// the skeleton capture calls back into the animation system, and a fault there must
+		// not leave the records mutex held: the render thread takes it every frame and
+		// would freeze for good. capture outside the lock, publish under it.
+		records_lock.unlock( );
+
+		std::vector<std::pair<std::uintptr_t, record>> captured;
+		captured.reserve( pending.size( ) );
+
+		auto failures{ 0 };
+
 		for ( auto& p : pending )
 		{
 			record rec{};
 
-			if ( rec.setup( p.pawn ) )
+			capture_call call{ &rec, p.pawn };
+			if ( capture_record( &call ) )
 			{
-				this->m_records[ p.pawn ].emplace_front( std::move( rec ) );
+				captured.emplace_back( p.pawn, std::move( rec ) );
+			}
+			else
+			{
+				++failures;
+			}
+		}
+
+		records_lock.lock( );
+
+		for ( auto& [pawn, rec] : captured )
+		{
+			this->m_records[ pawn ].emplace_front( std::move( rec ) );
+		}
+
+		if ( failures )
+		{
+			static thread_local ULONGLONG last_report{};
+			const auto now = GetTickCount64( );
+			if ( now - last_report >= 5000 )
+			{
+				last_report = now;
+				diag::writef(
+					diag::level::warning,
+					"[lagcomp] %d of %zu skeleton captures failed this frame (see [rage] fault lines)",
+					failures,
+					pending.size( ) );
 			}
 		}
 
@@ -1061,6 +1291,45 @@ namespace features::combat {
 		return out;
 	}
 
+	math::vector2 shared::spread_sample( float inaccuracy, float spread, int seed ) const
+	{
+		auto& cache = detail::get_spread_cache( );
+
+		const detail::spread_key key
+		{
+			.inaccuracy = std::bit_cast< std::uint32_t >( inaccuracy ),
+			.spread = std::bit_cast< std::uint32_t >( spread ),
+			.recoil_index = std::bit_cast< std::uint32_t >( this->m_ctx.recoil_index ),
+			.item_def_idx = this->m_ctx.item_def_idx,
+			.num_bullets = this->m_ctx.num_bullets,
+			.spread_mode =
+				( this->m_ctx.item_def_idx == cstypes::item_definition_index::weapon_r8_revolver &&
+					settings::g_combat.m_autos.revolver_secondary.value ) ? 1 : 0
+		};
+
+		if ( cache.key != key )
+		{
+			cache.key = key;
+			cache.valid.fill( 0 );
+		}
+
+		const auto slot = static_cast< std::size_t >( seed );
+		if ( seed >= 0 && slot < cache.values.size( ) && cache.valid[ slot ] != 0 )
+		{
+			return cache.values[ slot ];
+		}
+
+		const auto value = this->calculate_spread( seed, inaccuracy, spread, this->m_ctx.recoil_index, this->m_ctx.item_def_idx, this->m_ctx.num_bullets );
+
+		if ( seed >= 0 && slot < cache.values.size( ) )
+		{
+			cache.values[ slot ] = value;
+			cache.valid[ slot ] = 1;
+		}
+
+		return value;
+	}
+
 	math::vector3 shared::get_aim_punch( std::uintptr_t local_pawn ) const
 	{
 		math::vector3 out{};
@@ -1125,46 +1394,11 @@ namespace features::combat {
 		math::vector3 forward{}, left{}, up{};
 		math::helpers::angle_vectors_left( aim_angle, &forward, &left, &up );
 
-		struct spread_cache
-		{
-			float inaccuracy{};
-			float spread{};
-			float recoil_index{};
-			int item_def_idx{};
-			int num_bullets{};
-			int count{};
-			bool initialized{};
-			std::array<math::vector2, 256> values{};
-		};
-
-		thread_local spread_cache cache{};
-		if ( !cache.initialized || cache.inaccuracy != inaccuracy || cache.spread != spread ||
-			cache.recoil_index != this->m_ctx.recoil_index || cache.item_def_idx != this->m_ctx.item_def_idx ||
-			cache.num_bullets != this->m_ctx.num_bullets )
-		{
-			cache.inaccuracy = inaccuracy;
-			cache.spread = spread;
-			cache.recoil_index = this->m_ctx.recoil_index;
-			cache.item_def_idx = this->m_ctx.item_def_idx;
-			cache.num_bullets = this->m_ctx.num_bullets;
-			cache.count = 0;
-			cache.initialized = true;
-		}
-
-		const auto cached_samples = std::min( samples, static_cast< int >( cache.values.size( ) ) );
-		for ( auto i = cache.count; i < cached_samples; ++i )
-		{
-			cache.values[ i ] = this->calculate_spread( i, inaccuracy, spread, this->m_ctx.recoil_index, this->m_ctx.item_def_idx, this->m_ctx.num_bullets );
-		}
-		cache.count = std::max( cache.count, cached_samples );
-
 		auto hits{ 0 };
 
 		for ( auto i = 0; i < samples; ++i )
 		{
-			const auto calculated_spread = i < cached_samples
-				? cache.values[ i ]
-				: this->calculate_spread( i, inaccuracy, spread, this->m_ctx.recoil_index, this->m_ctx.item_def_idx, this->m_ctx.num_bullets );
+			const auto calculated_spread = this->spread_sample( inaccuracy, spread, i );
 			const auto direction = forward + ( left * calculated_spread.x ) + ( up * calculated_spread.y );
 			const auto ray_end = direction.normalized( ) * 8192.0f;
 
@@ -1252,7 +1486,7 @@ namespace features::combat {
 
 		for ( std::size_t seed = 0; seed < 64; ++seed )
 		{
-			const auto s = this->calculate_spread( static_cast< int >( seed ), scaled_inaccuracy, scaled_spread, this->m_ctx.recoil_index, this->m_ctx.item_def_idx, this->m_ctx.num_bullets );
+			const auto s = this->spread_sample( scaled_inaccuracy, scaled_spread, static_cast< int >( seed ) );
 			spread_seeds[ seed ] = s;
 
 			const auto direction = ( data.forward + ( left * s.x ) + ( data.up * s.y ) ).normalized( );
@@ -1607,7 +1841,7 @@ namespace features::combat {
 			return 0.0f;
 		}
 
-		std::vector<std::uint8_t> backup( accuracy_state_size );
+		detail::accuracy_backup backup{};
 		std::memcpy( backup.data( ), reinterpret_cast< const void* >( this->m_ctx.weapon + accuracy_state_begin ), accuracy_state_size );
 
 		if ( update_accuracy_penalty )
@@ -1640,7 +1874,7 @@ namespace features::combat {
 			return 0.0f;
 		}
 
-		std::vector<std::uint8_t> backup( accuracy_state_size );
+		detail::accuracy_backup backup{};
 		std::memcpy( backup.data( ), reinterpret_cast< const void* >( this->m_ctx.weapon + accuracy_state_begin ), accuracy_state_size );
 
 		const auto old_velocity = memory::read<math::vector3>( local_pawn + SCHEMA( "C_BaseEntity", "m_vecAbsVelocity"_hash ) );

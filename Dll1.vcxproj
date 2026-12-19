@@ -139,6 +139,8 @@
       <AdditionalDependencies>Synchronization.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <OptimizeReferences>true</OptimizeReferences>
       <EnableCOMDATFolding>true</EnableCOMDATFolding>
+      <GenerateMapFile>true</GenerateMapFile>
+      <MapFileName>$(OutDir)Dll1.map</MapFileName>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>

@@ -37,7 +37,7 @@ namespace systems {
 
 			for (size_t i = 0; i < base_cmd->subtick_moves_size (); i++) {
 				proto::subtick_move_step* step = base_cmd->mutable_subtick_moves (i);
-				if (step->m_has_bits.test (0x8) || step->m_has_bits.test (0x10))
+				if ( step && ( step->m_has_bits.test (0x8) || step->m_has_bits.test (0x10) ) )
 					return true;
 			}
 
@@ -488,7 +488,22 @@ namespace systems {
 
 	void input::desubtick( usercmd* cmd ) const
 	{
-		cmd->csgo_user_cmd.mutable_base( )->mutable_subtick_moves( )->clear( );
+		if ( !cmd )
+		{
+			return;
+		}
+
+		const auto base = cmd->csgo_user_cmd.mutable_base( );
+		if ( !base )
+		{
+			return;
+		}
+
+		const auto moves = base->mutable_subtick_moves( );
+		if ( moves )
+		{
+			moves->clear( );
+		}
 	}
 
 	void input::sort_subticks( proto::base_usercmd_pb* base ) const

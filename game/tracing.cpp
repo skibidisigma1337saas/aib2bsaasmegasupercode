@@ -49,6 +49,16 @@ namespace systems {
 
 	tracing::result tracing::trace( const math::vector3& start, const math::vector3& end, const filter& filter ) const
 	{
+		// a zeroed filter (pattern missing) has no vtable; handing it to the game faults
+		// inside client.dll where nothing of ours can catch it.
+		if ( !filter.vtable )
+		{
+			result miss{};
+			miss.end_pos = end;
+			miss.fraction = 1.0f;
+			return miss;
+		}
+
 		ray ray{};
 		result result{};
 		result.end_pos = end;
@@ -82,6 +92,14 @@ namespace systems {
 
 	tracing::result tracing::trace_hull( const math::vector3& start, const math::vector3& end, const math::vector3& mins, const math::vector3& maxs, const filter& filter ) const
 	{
+		if ( !filter.vtable )
+		{
+			result miss{};
+			miss.end_pos = end;
+			miss.fraction = 1.0f;
+			return miss;
+		}
+
 		ray ray{};
 		ray.mins = mins;
 		ray.maxs = maxs;
@@ -113,6 +131,14 @@ namespace systems {
 
 	tracing::result tracing::trace_sphere( const math::vector3& start, const math::vector3& end, float radius, const filter& filter ) const
 	{
+		if ( !filter.vtable )
+		{
+			result miss{};
+			miss.end_pos = end;
+			miss.fraction = 1.0f;
+			return miss;
+		}
+
 		ray ray{};
 		ray.mins = {};
 		*reinterpret_cast< float* >( reinterpret_cast< std::uintptr_t >( &ray ) + 12 ) = radius;
@@ -150,6 +176,14 @@ namespace systems {
 
 	tracing::result tracing::trace_to_entity( const math::vector3& start, const math::vector3& end, std::uintptr_t target_entity, const filter& filter ) const
 	{
+		if ( !filter.vtable )
+		{
+			result miss{};
+			miss.end_pos = end;
+			miss.fraction = 1.0f;
+			return miss;
+		}
+
 		ray ray{};
 		result result{};
 		result.end_pos = end;

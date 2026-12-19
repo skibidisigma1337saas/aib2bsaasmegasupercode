@@ -1,5 +1,6 @@
 #include <core/pch.hpp>
 #include <core/memory.hpp>
+#include <core/perf.hpp>
 #include <game/addresses.hpp>
 #include <core/logging.hpp>
 #include <game/systems.hpp>
@@ -165,6 +166,8 @@ namespace features::combat {
 
 	void rage::on_create_move( systems::input::usercmd* cmd )
 	{
+		const perf::scope rage_timer( perf::rage_tick );
+
 		this->m_should_stop = false;
 		this->m_firing_this_tick = false;
 
@@ -175,6 +178,10 @@ namespace features::combat {
 
 		const auto enabled = settings::g_combat.m_ragebot.enabled.value;
 		const auto crosshair = settings::g_combat.m_penetration_crosshair.enabled.value;
+
+		// a fault in a previous tick must never leave the game hooks parked in autowall
+		// mode; the record they point at is owned by that tick's candidate list.
+		g_shared.end_autowall( );
 
 		// toggling the ragebot rearms the circuit breaker
 		static bool was_enabled{};
@@ -1250,6 +1257,10 @@ namespace features::combat {
 			}
 			__except ( EXCEPTION_EXECUTE_HANDLER )
 			{
+				// SEH unwinds without running destructors: without this the game-thread
+				// transform hook stays in autowall mode pointing at a record that is
+				// about to be freed -> use-after-free inside the game's own bullet code.
+				g_shared.end_autowall( );
 				return false;
 			}
 		}
@@ -1293,7 +1304,7 @@ namespace features::combat {
 		}
 
 		const auto skeleton = g_shared.lc( ).get_skeleton( *record );
-		const auto pen_ctx = g_shared.pen( ).prepare_target( cand.pawn, record );
+		const auto pen_ctx = g_shared.pen( ).prepare_target( cand.pawn, record, &hitbox_set );
 
 		const auto force_body = config.body_aim.value;
 		const auto baim_lethal = config.baim_if_lethal.value;
@@ -1398,6 +1409,14 @@ namespace features::combat {
 		std::vector<trace_point> points;
 		points.reserve( static_cast< std::size_t >( scan_count ) * 5 );
 
+		// collected locally and appended under one lock: the old code took the debug
+		// mutex once per multipoint, i.e. ~100 times per record per tick.
+		std::vector<debug_point> debug_points;
+		if ( config.debug_multipoints.value )
+		{
+			debug_points.reserve( static_cast< std::size_t >( scan_count ) * 5 );
+		}
+
 		g_rage_stage = "scan: points";
 		for ( auto idx = 0; idx < scan_count; ++idx )
 		{
@@ -1428,8 +1447,7 @@ namespace features::combat {
 
 			if ( config.debug_multipoints.value )
 			{
-				std::lock_guard lock( m_debug_mtx );
-				m_debug_points.push_back( { center, hitbox_index, true } );
+				debug_points.push_back( { center, hitbox_index, true } );
 			}
 
 			if ( config.pointscale > 0.0f )
@@ -1453,11 +1471,16 @@ namespace features::combat {
 
 					if ( config.debug_multipoints.value )
 					{
-						std::lock_guard lock( m_debug_mtx );
-						m_debug_points.push_back( { mp, hitbox_index, false } );
+						debug_points.push_back( { mp, hitbox_index, false } );
 					}
 				}
 			}
+		}
+
+		if ( !debug_points.empty( ) )
+		{
+			std::lock_guard lock( m_debug_mtx );
+			m_debug_points.insert( m_debug_points.end( ), debug_points.begin( ), debug_points.end( ) );
 		}
 
 		if ( points.empty( ) )
@@ -2895,8 +2918,8 @@ namespace features::combat {
 			}
 
 			g_rage_stage = "peek: scan";
-			const auto pen_ctx = g_shared.pen( ).prepare_target( cand.pawn, rec );
 			const auto hitboxes = systems::g_hitboxes.query( rec->game_scene_node );
+			const auto pen_ctx = g_shared.pen( ).prepare_target( cand.pawn, rec, &hitboxes );
 			const auto skeleton = g_shared.lc( ).get_skeleton( *rec );
 			const auto hp = static_cast< float >( cand.health );
 

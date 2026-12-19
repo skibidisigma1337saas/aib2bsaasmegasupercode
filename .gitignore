@@ -18,3 +18,4 @@ Release/
 *.log
 CMakeFiles/
 CMakeCache.txt
+tools/ 

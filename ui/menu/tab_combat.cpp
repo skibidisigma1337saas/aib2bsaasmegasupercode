@@ -12,7 +12,7 @@ namespace rendering {
 
 	}
 
-	// combat tab: our original aimbot (ragebot removed - it crashed the game)
+	// combat tab: our original aimbot; the ragebot page lives in the legacy menu
 	void menu::draw_aimbot( float group_w ) const
 	{
 		(void)group_w;

@@ -222,7 +222,6 @@ namespace systems {
 		{
 			return 0;
 		}
-
 		const auto list_entry = memory::safe_read<std::uintptr_t>( entity_list + ( static_cast< std::uintptr_t >( chunk_idx ) * 8 ) + 0x10 ).value_or( 0 );
 		if ( !list_entry || !memory::is_valid_address( list_entry ) )
 		{
@@ -243,7 +242,9 @@ namespace systems {
 		std::shared_lock lock( this->m_cache_mtx );
 
 		std::vector<cached> result{};
-		result.reserve( this->m_cached.size( ) );
+		// a full cache is ~300 entries with items; only the matching type is copied and the
+		// callers run per frame, so keep the temporary small.
+		result.reserve( 64 );
 
 		for ( const auto& c : this->m_cached )
 		{

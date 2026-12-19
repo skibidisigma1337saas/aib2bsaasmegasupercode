@@ -2,6 +2,7 @@
 #include <core/memory.hpp>
 #include <game/addresses.hpp>
 #include <core/diag.hpp>
+#include <core/perf.hpp>
 #include <core/hooking.hpp>
 #include <core/logging.hpp>
 #include <core/security.hpp>
@@ -490,8 +491,30 @@ namespace hooks {
 		m_cmd_interpreter.call<void>( render_thread, item, flag );
 	}
 
+	// the inventory apply needs __try, and a function with __try can not hold the perf
+	// scope above, so the guarded part lives on its own.
+	static void apply_inventory_on_level_load( )
+	{
+		__try
+		{
+			auto* inv = features::changer::c_cs_player_inventory::get( );
+			if ( inv && inv->get_owner( ).id != 0 )
+			{
+				if ( !features::changer::g_inventory_changer.has_added_items( ) && !settings::g_changer.skins.data.empty( ) )
+				{
+					features::changer::g_inventory_changer.apply_all_items( );
+				}
+			}
+		}
+		__except ( EXCEPTION_EXECUTE_HANDLER )
+		{
+		}
+	}
+
 	void __fastcall cheat::frame_stage_notify( std::uintptr_t thisptr, int stage )
 	{
+		const perf::scope stage_timer( perf::frame_stage );
+
 		static std::chrono::steady_clock::time_point last_force_update{};
 		if ( stage == 6 && systems::g_entities.is_empty( ) )
 		{
@@ -509,20 +532,7 @@ namespace hooks {
 
 		if ( stage == 6 )
 		{
-			__try
-			{
-				auto* inv = features::changer::c_cs_player_inventory::get( );
-				if ( inv && inv->get_owner( ).id != 0 )
-				{
-					if ( !features::changer::g_inventory_changer.has_added_items( ) && !settings::g_changer.skins.data.empty( ) )
-					{
-						features::changer::g_inventory_changer.apply_all_items( );
-					}
-				}
-			}
-			__except ( EXCEPTION_EXECUTE_HANDLER )
-			{
-			}
+			apply_inventory_on_level_load( );
 		}
 
 		if ( systems::g_local.get( ).is_valid( ) && systems::g_view.has_camera( ) )
@@ -576,6 +586,28 @@ namespace hooks {
 		if (systems::g_local.get ().is_valid () && systems::g_view.has_camera ()) {
 			if (stage == 6) {
 
+				static ULONGLONG last_state_written{};
+				const auto now_tick = GetTickCount64( );
+				if ( now_tick - last_state_written >= 5000 )
+				{
+					last_state_written = now_tick;
+
+					const auto state = systems::g_local.get( );
+					const auto& combat_ctx = features::combat::g_shared.ctx( );
+
+					diag::writef(
+						diag::level::info,
+						"[state] players=%zu alive=%d weapon_type=%u item_def=%u rage=%d legit=%d our_aim=%d crosshair=%d",
+						systems::g_entities.get_by_type( systems::entities::type::player ).size( ),
+						state.is_alive ? 1 : 0,
+						combat_ctx.weapon_type,
+						static_cast<unsigned>( combat_ctx.item_def_idx ),
+						settings::g_combat.m_ragebot.enabled.value ? 1 : 0,
+						settings::g_combat.m_legitbot.enabled.value ? 1 : 0,
+						features::combat::g_our_aim.cfg( ).enabled.value ? 1 : 0,
+						settings::g_combat.m_penetration_crosshair.enabled.value ? 1 : 0 );
+				}
+
 				features::combat::g_shared.lc( ).run( );
 				features::esp::player::g_chams.bt( ).update( );
 				features::esp::player::g_chams.os ().update ();
@@ -588,6 +620,8 @@ namespace hooks {
 
 	void __fastcall cheat::create_move( std::uintptr_t thisptr, int slot, bool active )
 	{
+		const perf::scope create_move_timer( perf::create_move );
+
 		auto local = systems::g_local.get( );
 
 		if ( !local.pawn || !local.controller )
@@ -1194,6 +1228,39 @@ namespace hooks {
 		return m_draw_legs.call<std::uintptr_t>( a1, a2, a3, a4, a5 );
 	}
 
+	namespace
+	{
+		// every bail-out of the autowall branch has to fall through to the game's own
+		// transform build. returning false here left the caller's transform list
+		// unwritten, and the client died inside its own bullet code on the first
+		// ragebot shot.
+		int safe_get_bone_index( std::uintptr_t fn, std::uintptr_t model, std::uintptr_t shape ) noexcept
+		{
+			__try
+			{
+				return memory::call<int>( fn, model, shape );
+			}
+			__except ( EXCEPTION_EXECUTE_HANDLER )
+			{
+				return -1;
+			}
+		}
+
+		// a fault inside the game's transform build must not unwind into the client's
+		// hitbox pass with the transform list unwritten.
+		bool run_transforms_seh( std::uintptr_t a1, std::uintptr_t a2, int* a3 ) noexcept
+		{
+			__try
+			{
+				return cheat::get_transforms_for_hitbox_list_impl( a1, a2, a3 );
+			}
+			__except ( EXCEPTION_EXECUTE_HANDLER )
+			{
+				return false;
+			}
+		}
+	}
+
 	bool __fastcall cheat::get_transforms_for_hitbox_list_impl( std::uintptr_t a1, std::uintptr_t a2, int* a3 )
 	{
 			if ( !a1 || !memory::is_valid_address( a1 ) || !a2 || !memory::is_valid_address( a2 ) ||
@@ -1224,13 +1291,13 @@ namespace hooks {
 			if ( count <= 0 || count > 256 || !shape_array || !entity_bone_cache || !model ||
 			     !memory::is_valid_address( shape_array ) || !memory::is_valid_address( entity_bone_cache ) || !memory::is_valid_address( model ) )
 			{
-				return false;
+				return cheat::m_get_transforms_for_hitbox_list.call<bool>( a1, a2, a3 );
 			}
 
 			static const auto get_bone_index = PATTERN( patterns::get_bone_index );
 			if ( !get_bone_index )
 			{
-				return false;
+				return cheat::m_get_transforms_for_hitbox_list.call<bool>( a1, a2, a3 );
 			}
 
 			for ( auto b = 0; b < count; ++b )
@@ -1238,14 +1305,14 @@ namespace hooks {
 				const auto shape_ptr = shape_array + 16ull * b;
 				if ( !memory::is_valid_address( shape_ptr ) )
 				{
-					return false;
+					return cheat::m_get_transforms_for_hitbox_list.call<bool>( a1, a2, a3 );
 				}
-				const auto bone_index = memory::call<int>( get_bone_index, model, shape_ptr );
+				const auto bone_index = safe_get_bone_index( get_bone_index, model, shape_ptr );
 				if ( bone_index >= 0 &&
 					( bone_index >= 256 ||
 						!memory::safe_read<systems::bones::data>( entity_bone_cache + sizeof( systems::bones::data ) * bone_index ) ) )
 				{
-					return false;
+					return cheat::m_get_transforms_for_hitbox_list.call<bool>( a1, a2, a3 );
 				}
 			}
 
@@ -1281,39 +1348,27 @@ namespace hooks {
 				const auto shape_ptr = shape_array + 16ull * b;
 				if ( !memory::is_valid_address( shape_ptr ) )
 				{
-					return false;
+					return result;
 				}
-				const auto bone_index = memory::call<int>( get_bone_index, model, shape_ptr );
+				const auto bone_index = safe_get_bone_index( get_bone_index, model, shape_ptr );
 				if ( bone_index < 0 || bone_index >= record->bone_count )
 				{
 					continue;
 				}
-				const auto dst = output_array + 32ull * b;
+				const auto dst = output_array + static_cast< std::uintptr_t >( sizeof( systems::bones::data ) ) * b;
 				if ( memory::is_valid_address( dst ) )
 				{
-					std::memcpy( reinterpret_cast< void* >( dst ), &record->bones[ bone_index ], 32 );
+					std::memcpy( reinterpret_cast< void* >( dst ), &record->bones[ bone_index ], sizeof( systems::bones::data ) );
 				}
 			}
 
 			return true;
 	}
 
-	static bool run_get_transforms_seh( std::uintptr_t a1, std::uintptr_t a2, int* a3 )
-	{
-		__try
-		{
-			return cheat::get_transforms_for_hitbox_list_impl( a1, a2, a3 );
-		}
-		__except ( EXCEPTION_EXECUTE_HANDLER )
-		{
-			return false;
-		}
-	}
-
 	bool __fastcall cheat::get_transforms_for_hitbox_list( std::uintptr_t a1, std::uintptr_t a2, int* a3 )
 	{
 		diag::probe_scope probe;
-		return run_get_transforms_seh( a1, a2, a3 );
+		return run_transforms_seh( a1, a2, a3 );
 	}
 
 	void __fastcall cheat::sort_primitives( std::uintptr_t thisptr, std::uintptr_t a2, std::uintptr_t a3, std::uint32_t a4 )

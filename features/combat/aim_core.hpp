@@ -119,7 +119,7 @@ namespace features::combat {
 
 			void prepare( std::uintptr_t weapon_vdata, std::uintptr_t weapon );
 
-			[[nodiscard]] run_context prepare_target( std::uintptr_t target_pawn, lagcomp::record* record ) const;
+			[[nodiscard]] run_context prepare_target( std::uintptr_t target_pawn, lagcomp::record* record, const systems::hitboxes::set* pre_queried = nullptr ) const;
 			[[nodiscard]] bool run( const math::vector3& start, const math::vector3& end, const run_context& ctx, std::uintptr_t local_pawn, int local_team, result& out ) const;
 			[[nodiscard]] bool can( const math::vector3& start, const math::vector3& direction, float& out_damage, const systems::local::snapshot& local ) const;
 			[[nodiscard]] float get_max_damage( int hitgroup, int target_armor, bool has_helmet, int target_team ) const;
@@ -211,6 +211,21 @@ namespace features::combat {
 		[[nodiscard]] bool autowalling( ) const { return this->m_autowalling; }
 		[[nodiscard]] lagcomp::record* current_autowall_record( ) const { return this->m_current_autowall_record; }
 
+		// the game-thread hooks read these back; a fault inside a game call is caught by
+		// SEH without running destructors, so the pen caller resets them from its own
+		// __except handler - otherwise the hook keeps reading a record that is gone.
+		void begin_autowall( lagcomp::record* record ) noexcept
+		{
+			this->m_current_autowall_record = record;
+			this->m_autowalling = true;
+		}
+
+		void end_autowall( ) noexcept
+		{
+			this->m_autowalling = false;
+			this->m_current_autowall_record = nullptr;
+		}
+
 		[[nodiscard]] int& last_shoot_tick( ) { return this->m_last_shoot_tick; }
 
 		struct hitchance_data
@@ -239,6 +254,9 @@ namespace features::combat {
 
 		[[nodiscard]] std::uint32_t get_spread_seed( const math::vector3& angles, int tick ) const;
 		[[nodiscard]] math::vector2 calculate_spread( int seed, float accuracy, float spread, float recoil_index, int item_def_idx, int num_bullets ) const;
+		// calculate_spread is a pure function of its arguments but was called 64 times per
+		// point; the per-tick table is keyed by the exact parameter set.
+		[[nodiscard]] math::vector2 spread_sample( float inaccuracy, float spread, int seed ) const;
 		[[nodiscard]] math::vector3 get_aim_punch( std::uintptr_t local_pawn ) const;
 		[[nodiscard]] float calculate_hitchance( const math::vector3& shoot_position, const math::vector3& aim_angle, const systems::hitboxes::entry& hitbox, const systems::bones::data& bone, float inaccuracy, float spread, int samples = 64 ) const;
 		bool hit_chance( const math::vector3& shoot_position, math::vector3& in_out_aim_point, math::vector3& in_out_aim_angle, const systems::hitboxes::entry& hitbox, const systems::bones::data& bone, float inaccuracy, float spread, float spread_scale, float min_damage, float target_health, float needed_hc, float* out_hc = nullptr ) const;

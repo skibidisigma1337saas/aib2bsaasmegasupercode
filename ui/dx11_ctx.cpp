@@ -1,6 +1,7 @@
 #include <core/pch.hpp>
 #include <game/systems.hpp>
 #include <features/features.hpp>
+#include <core/perf.hpp>
 
 #include <ui/render_mgr.hpp>
 #include <ui/legacy_menu.hpp>
@@ -77,6 +78,8 @@ namespace rendering {
 
 	void context::on_present( IDXGISwapChain* swap_chain )
 	{
+		const perf::scope present_timer( perf::present );
+
 		if ( !this->m_initialized ) [[unlikely]]
 		{
 			if ( !this->initialize( swap_chain ) ) [[unlikely]]
