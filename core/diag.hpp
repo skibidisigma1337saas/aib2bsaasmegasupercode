@@ -1129,13 +1129,42 @@ namespace diag {
 		record_crash( &info, stage );
 	}
 #else
-	inline bool is_serious_exception( DWORD )
+	inline bool is_serious_exception( DWORD code )
 	{
-		return false;
+		switch ( code )
+		{
+		case EXCEPTION_ACCESS_VIOLATION:
+		case EXCEPTION_IN_PAGE_ERROR:
+		case EXCEPTION_ILLEGAL_INSTRUCTION:
+		case EXCEPTION_STACK_OVERFLOW:
+		case EXCEPTION_INT_DIVIDE_BY_ZERO:
+		case EXCEPTION_PRIV_INSTRUCTION:
+		case 0xC0000409:
+			return true;
+		default:
+			return false;
+		}
 	}
 
-	inline void record_crash( EXCEPTION_POINTERS*, const char* )
+	inline void record_crash( EXCEPTION_POINTERS* info, const char* stage )
 	{
+		if ( !info || !info->ExceptionRecord )
+		{
+			return;
+		}
+
+		const auto* record = info->ExceptionRecord;
+		const auto accessed = record->NumberParameters > 1
+			? reinterpret_cast<void*>( record->ExceptionInformation[ 1 ] )
+			: nullptr;
+		writef(
+			level::fatal,
+			"CRASH stage=%s exception=0x%08lX address=%p accessed=%p thread=%lu",
+			stage ? stage : "unknown",
+			record->ExceptionCode,
+			record->ExceptionAddress,
+			accessed,
+			GetCurrentThreadId( ) );
 	}
 
 	inline void capture_snapshot( const char* )
